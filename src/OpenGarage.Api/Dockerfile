@@ -1,6 +1,6 @@
 # Build context is the repo root:
 #   docker build -f src/OpenGarage.Api/Dockerfile .
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 WORKDIR /src
 COPY global.json Directory.Build.props .editorconfig ./
 COPY src/ src/
