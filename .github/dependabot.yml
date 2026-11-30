@@ -16,6 +16,11 @@ updates:
     directory: /
     schedule: { interval: monthly }
 
+  # Base images track the target framework / Node LTS, so major bumps are
+  # done by hand together with TargetFramework and CI versions.
   - package-ecosystem: docker
     directories: ["/web", "/src/OpenGarage.Api"]
     schedule: { interval: monthly }
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
