@@ -1,0 +1,27 @@
+# Local development: Postgres 17 with the pgvector extension.
+#   docker compose up -d
+# Connection string (matches appsettings.Development.json):
+#   Host=localhost;Port=5432;Database=opengarage;Username=opengarage;Password=opengarage
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    container_name: open-garage-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-opengarage}
+      POSTGRES_USER: ${POSTGRES_USER:-opengarage}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-opengarage}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:

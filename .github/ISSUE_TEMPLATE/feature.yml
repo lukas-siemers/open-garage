@@ -1,0 +1,23 @@
+name: Feature / task
+description: A piece of work on the roadmap
+labels: [enhancement]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [ingestion, retrieval, generation, evals, api, web, infra, docs]
+    validations:
+      required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What should exist when this is done?
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: Acceptance criteria, ideally measurable (e.g. "recall@10 ≥ 0.7 on the eval set").
