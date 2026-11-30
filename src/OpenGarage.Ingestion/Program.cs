@@ -1,3 +1,87 @@
-﻿// Ingestion CLI: downloads and loads NHTSA flat files (complaints, recalls,
-// manufacturer communications) into Postgres. See docs/data-sources.md.
-Console.WriteLine("open-garage ingestion: not implemented yet.");
+﻿// Ingestion CLI: downloads and loads NHTSA flat files into Postgres.
+// See docs/data-sources.md. Run from the repository root.
+//
+//   dotnet run --project src/OpenGarage.Ingestion -- download-complaints
+//   dotnet run --project src/OpenGarage.Ingestion -- load-complaints [--file <path>] [--make <NAME>]... [--min-year <YYYY>]
+//
+// Connection: OPENGARAGE_CONNECTION, or the local docker-compose database by default.
+
+using OpenGarage.Ingestion;
+
+const string DefaultConnection = "Host=localhost;Port=5432;Database=opengarage;Username=opengarage;Password=opengarage";
+const string DefaultComplaintsFile = "data/extracted/FLAT_CMPL.txt";
+
+var connection = Environment.GetEnvironmentVariable("OPENGARAGE_CONNECTION") ?? DefaultConnection;
+var command = args.FirstOrDefault();
+
+using var cts = new CancellationTokenSource();
+Console.CancelKeyPress += (_, e) =>
+{
+    e.Cancel = true;
+    cts.Cancel();
+};
+
+switch (command)
+{
+    case "download-complaints":
+    {
+        var file = await NhtsaDownloader.DownloadComplaintsAsync("data/raw", "data/extracted", cts.Token);
+        Console.WriteLine($"Complaints file ready: {file}");
+        return 0;
+    }
+
+    case "load-complaints":
+    {
+        var file = ArgValue(args, "--file") ?? DefaultComplaintsFile;
+        var makes = ArgValues(args, "--make");
+        var minYearText = ArgValue(args, "--min-year");
+        int? minYear = minYearText is null ? null : int.Parse(minYearText, System.Globalization.CultureInfo.InvariantCulture);
+
+        if (!File.Exists(file))
+        {
+            Console.Error.WriteLine($"File not found: {file}. Run 'download-complaints' first, or pass --file.");
+            return 1;
+        }
+
+        var scope = (makes.Count == 0 ? "all makes" : string.Join(", ", makes))
+                    + (minYear is null ? "" : $", model year {minYear}+");
+        Console.WriteLine($"Loading complaints from {file} ({scope})...");
+
+        var result = await ComplaintLoader.LoadAsync(connection, file, makes, minYear, cts.Token);
+        Console.WriteLine($"Written: {result.Written:N0}  Filtered out: {result.Filtered:N0}  Malformed: {result.Malformed:N0}");
+        return 0;
+    }
+
+    default:
+        PrintUsage();
+        return command is null ? 0 : 1;
+}
+
+static List<string> ArgValues(string[] args, string name)
+{
+    var values = new List<string>();
+    for (var i = 0; i < args.Length - 1; i++)
+    {
+        if (args[i] == name)
+        {
+            values.Add(args[i + 1]);
+        }
+    }
+
+    return values;
+}
+
+static string? ArgValue(string[] args, string name) => ArgValues(args, name).FirstOrDefault();
+
+static void PrintUsage()
+{
+    Console.WriteLine("""
+        open-garage ingestion
+
+          download-complaints                     Download and extract NHTSA FLAT_CMPL.zip into data/
+          load-complaints [options]               Load complaints into Postgres
+            --file <path>                         Default: data/extracted/FLAT_CMPL.txt
+            --make <NAME>                         Repeat to load several makes. Default: all
+            --min-year <YYYY>                     Only model years >= YYYY
+        """);
+}
