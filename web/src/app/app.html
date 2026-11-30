@@ -1,7 +1,29 @@
-<main class="placeholder">
-  <h1>{{ title() }}</h1>
-  <p>Investigate car issues with public NHTSA data and retrieval-augmented generation.</p>
-  <p class="muted">Under construction.</p>
+<header class="topbar">
+  <div class="container topbar-inner">
+    <a class="brand" href="/">
+      <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
+        <path d="M3 10.5 12 4l9 6.5V20H3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
+        <path d="M7 20v-6h10v6M7 17h10" fill="none" stroke="currentColor" stroke-width="2" />
+      </svg>
+      <span>{{ title() }}</span>
+    </a>
+  </div>
+</header>
+
+<main class="container">
+  <section class="hero">
+    <h1>What goes wrong with your car?</h1>
+    <p class="muted">
+      Pick a vehicle to see the problems owners report most often to the U.S. National Highway Traffic Safety
+      Administration.
+    </p>
+  </section>
+
+  <app-top-problems />
 </main>
+
+<footer class="container footer muted">
+  Data: NHTSA owner complaints (public domain). A research tool, not a mechanic.
+</footer>
 
 <router-outlet />

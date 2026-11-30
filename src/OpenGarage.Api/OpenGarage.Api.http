@@ -4,3 +4,8 @@ GET {{OpenGarage.Api_HostAddress}}/api/health
 Accept: application/json
 
 ###
+
+GET {{OpenGarage.Api_HostAddress}}/api/vehicles/top-problems?make=honda&model=civic&year=2018
+Accept: application/json
+
+###

@@ -75,6 +75,9 @@ cd web && npm start                         # web on http://localhost:4200 (prox
 
 Health check: `curl http://localhost:5064/api/health`
 
+To follow one request from the browser to the database and back, and to check each layer
+by hand, see [docs/request-flow.md](docs/request-flow.md).
+
 ## Repository layout
 
 ```
