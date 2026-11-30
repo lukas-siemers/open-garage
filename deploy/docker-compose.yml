@@ -1,0 +1,63 @@
+# Production stack for open-garage.lukassiemers.com (see deploy/README.md).
+#
+#   web    Caddy: serves the Angular build, proxies /api/* to api:8080
+#   api    ASP.NET Core API
+#   db     Postgres 17 + pgvector
+#   tunnel cloudflared: outbound tunnel, routes the hostname to http://web:80
+#
+# No ports are published to the host. Run from the repo root:
+#   docker compose -f deploy/docker-compose.yml --env-file .env up -d --build
+
+name: open-garage
+
+services:
+  web:
+    build:
+      context: ../web
+    restart: unless-stopped
+    depends_on: [api]
+    networks: [internal]
+
+  api:
+    build:
+      context: ..
+      dockerfile: src/OpenGarage.Api/Dockerfile
+    restart: unless-stopped
+    environment:
+      ConnectionStrings__OpenGarage: "Host=db;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [internal]
+
+  db:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [internal]
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN}
+    depends_on: [web]
+    networks: [internal]
+
+networks:
+  internal:
+
+volumes:
+  pgdata:

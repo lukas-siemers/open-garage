@@ -1,0 +1,19 @@
+name: Bug report
+description: Something is broken or returns wrong results
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps / query to reproduce
+      description: Include the vehicle (year/make/model) and symptom if it's a search issue.
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected
