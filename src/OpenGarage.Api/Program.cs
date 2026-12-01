@@ -1,6 +1,7 @@
 using Npgsql;
 using OpenGarage.Api.Endpoints;
 using OpenGarage.Core.Complaints;
+using OpenGarage.Core.Diagnosis;
 using OpenGarage.Core.Vehicles;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -21,6 +22,7 @@ builder.Services.AddSingleton(sp =>
 });
 builder.Services.AddSingleton<ComplaintQueries>();
 builder.Services.AddSingleton<VehicleCatalog>();
+builder.Services.AddSingleton<VehicleComplaintStore>();
 
 var app = builder.Build();
 
@@ -36,5 +38,6 @@ api.MapGet("/health", () => Results.Ok(new { status = "ok" }))
    .WithName("Health");
 
 api.MapVehicleEndpoints();
+api.MapDiagnosisEndpoints();
 
 app.Run();

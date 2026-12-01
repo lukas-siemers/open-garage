@@ -63,12 +63,38 @@ build it once:
 dotnet run --project src/OpenGarage.Ingestion -- build-vehicles
 ```
 
+## The questionnaire: narrowing down complaints
+
+Picking the vehicle routes to `/diagnose/:year/:make/:model`. The answers live in the URL
+(`?area=STEERING&answer=when.turning&answer=notice.stiff&q=clicking`), so reload, Back and
+shared links keep them. Each click changes the URL, which triggers one call:
+
+```
+GET /api/vehicles/diagnose?year=2018&make=HONDA&model=CIVIC&area=STEERING&answer=when.turning&take=20
+```
+
+| Step | File | What happens |
+| --- | --- | --- |
+| 1 | `web/src/app/app.routes.ts` | `/` is the vehicle picker, `/diagnose/…` the questionnaire |
+| 2 | `web/src/app/diagnosis/diagnose-page/diagnose-page.ts` | URL → inputs → `request` signal → API call (older calls cancelled) |
+| 3 | `src/OpenGarage.Api/Endpoints/DiagnosisEndpoints.cs` | Validates, then loads and evaluates |
+| 4 | `src/OpenGarage.Core/Diagnosis/VehicleComplaintStore.cs` | SQL: the vehicle's complaints, one row per complaint (ODINO) |
+| 5 | `src/OpenGarage.Core/Diagnosis/Questionnaire.cs` | The questions and the keywords behind each answer |
+| 6 | `src/OpenGarage.Core/Diagnosis/Diagnoser.cs` | Applies the answers, counts what each other answer would leave, picks words to highlight |
+
+`Diagnoser` is plain C# with no database, so it is unit tested
+(`tests/OpenGarage.Core.Tests/DiagnoserTests.cs`). It is also the piece the retrieval roadmap
+replaces: today answers are keyword filters, which can't tell "warning light came on" from
+"no warning light". Full-text ranking and embeddings come next.
+
 ## DTOs: which record is for what
 
 - `Complaint` (`Core/Complaints/Complaint.cs`): **one row** of the NHTSA file. Used by ingestion
   to write to the database, and the right shape for anything that returns individual complaints.
 - `VehicleProblems` / `ProblemArea`: an **aggregate** (counts per component). It's a different
   shape from a single complaint, so it gets its own record instead of reusing `Complaint`.
+- `VehicleComplaint` (`Core/Diagnosis`): one complaint with **all** its components. NHTSA stores
+  a complaint naming three components as three rows; the questionnaire groups them by ODINO.
 
 When the API and web disagree, the TypeScript interface is the one to fix: the C# record is the
 source of truth.

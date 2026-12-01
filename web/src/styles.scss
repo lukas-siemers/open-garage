@@ -168,3 +168,68 @@ button {
   background: var(--accent-weak);
   color: var(--accent);
 }
+
+/* Page intro (home). */
+.hero {
+  padding: 2.5rem 0 1.5rem;
+  max-width: 46rem;
+
+  h1 {
+    margin: 0 0 0.5rem;
+    font-size: clamp(1.75rem, 5vw, 2.25rem);
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+  }
+
+  p {
+    margin: 0;
+  }
+}
+
+a.chip {
+  display: inline-block;
+  text-decoration: none;
+}
+
+.chip {
+  &:disabled {
+    opacity: 0.4;
+    cursor: default;
+    pointer-events: none;
+  }
+
+  &.on {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: #fff;
+  }
+
+  small {
+    margin-left: 0.25rem;
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  &.on small {
+    color: #fff;
+  }
+}
+
+mark,
+.hit {
+  border-radius: 3px;
+  padding: 0 1px;
+  background: var(--accent-weak);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.alert {
+  border-color: var(--danger);
+  background: var(--danger-weak);
+
+  p {
+    margin: 0.25rem 0 0;
+  }
+}

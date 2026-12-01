@@ -1,11 +1,11 @@
 using Microsoft.AspNetCore.Http.HttpResults;
-using Npgsql;
+using static OpenGarage.Api.Endpoints.EndpointHelpers;
 using OpenGarage.Core.Complaints;
 using OpenGarage.Core.Vehicles;
 
 namespace OpenGarage.Api.Endpoints;
 
-public static partial class VehicleEndpoints
+public static class VehicleEndpoints
 {
     private const int DefaultLimit = 10;
     private const int MaxLimit = 25;
@@ -97,53 +97,4 @@ public static partial class VehicleEndpoints
             () => queries.GetTopProblemsAsync(make!, model!, year!.Value, Math.Clamp(limit ?? DefaultLimit, 1, MaxLimit), ct),
             loggerFactory);
     }
-
-    private static void RequireText(Dictionary<string, string[]> errors, string field, string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            errors[field] = [$"{char.ToUpperInvariant(field[0])}{field[1..]} is required."];
-        }
-    }
-
-    private static void RequireYear(Dictionary<string, string[]> errors, int? year)
-    {
-        if (year is not (>= 1900 and <= 2100))
-        {
-            errors["year"] = ["Year must be between 1900 and 2100."];
-        }
-    }
-
-    /// <summary>
-    /// Runs a database query and returns 200 with its result, or turns the two most common
-    /// local-setup problems into clear 503 messages instead of a bare 500.
-    /// </summary>
-    private static async Task<Results<Ok<T>, ValidationProblem, ProblemHttpResult>> QueryAsync<T>(
-        Func<Task<T>> query,
-        ILoggerFactory loggerFactory)
-    {
-        try
-        {
-            return TypedResults.Ok(await query());
-        }
-        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UndefinedTable)
-        {
-            return TypedResults.Problem(
-                title: "No complaint data loaded yet",
-                detail: "Load data with: dotnet run --project src/OpenGarage.Ingestion -- load-complaints "
-                        + "(or run 'build-vehicles' if complaints are already loaded)",
-                statusCode: StatusCodes.Status503ServiceUnavailable);
-        }
-        catch (NpgsqlException ex) when (ex is not PostgresException)
-        {
-            LogDatabaseUnavailable(loggerFactory.CreateLogger(nameof(VehicleEndpoints)), ex);
-            return TypedResults.Problem(
-                title: "Database unavailable",
-                detail: "Could not connect to Postgres. Is 'docker compose up -d' running?",
-                statusCode: StatusCodes.Status503ServiceUnavailable);
-        }
-    }
-
-    [LoggerMessage(Level = LogLevel.Error, Message = "Could not reach the database")]
-    private static partial void LogDatabaseUnavailable(ILogger logger, Exception ex);
 }

@@ -24,3 +24,8 @@ GET {{OpenGarage.Api_HostAddress}}/api/vehicles/top-problems?make=honda&model=ci
 Accept: application/json
 
 ###
+
+GET {{OpenGarage.Api_HostAddress}}/api/vehicles/diagnose?year=2018&make=honda&model=civic&area=STEERING&answer=when.turning&take=5
+Accept: application/json
+
+###

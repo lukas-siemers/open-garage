@@ -1,0 +1,39 @@
+<section class="card">
+  <form [formGroup]="form" (ngSubmit)="go()" class="fields">
+    <div class="field">
+      <label class="field-label" for="pick-year">Year</label>
+      <app-search-select inputId="pick-year" formControlName="year" placeholder="Year" [options]="years()" [loading]="loadingYears()" />
+    </div>
+    <div class="field">
+      <label class="field-label" for="pick-make">Make</label>
+      <app-search-select
+        inputId="pick-make"
+        formControlName="make"
+        [placeholder]="year() ? 'Search makes' : 'Pick a year first'"
+        [options]="makes()"
+        [loading]="loadingMakes()"
+        [locked]="!year()"
+      />
+    </div>
+    <div class="field">
+      <label class="field-label" for="pick-model">Model</label>
+      <app-search-select
+        inputId="pick-model"
+        formControlName="model"
+        [placeholder]="make() ? 'Search models' : 'Pick a make first'"
+        [options]="models()"
+        [loading]="loadingModels()"
+        [locked]="!make()"
+      />
+    </div>
+    <button class="btn-primary" type="submit" [disabled]="form.invalid">Continue</button>
+  </form>
+
+</section>
+
+@if (error(); as e) {
+  <div class="card alert" role="alert">
+    <strong>{{ e.title }}</strong>
+    <p>{{ e.detail }}</p>
+  </div>
+}
