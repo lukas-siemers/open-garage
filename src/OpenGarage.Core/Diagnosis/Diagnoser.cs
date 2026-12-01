@@ -172,7 +172,8 @@ public static class Diagnoser
             }
         }
 
-        found.AddRange(words);
+        // Very short typed words ("up", "on") are mostly stop words Postgres ignores; highlighting them is noise.
+        found.AddRange(words.Where(w => w.Length > 2));
         return found.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
 }

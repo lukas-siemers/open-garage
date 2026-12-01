@@ -65,9 +65,12 @@ dotnet run --project src/OpenGarage.Ingestion -- build-vehicles
 
 ## The questionnaire: narrowing down complaints
 
-Picking the vehicle routes to `/diagnose/:year/:make/:model`. The answers live in the URL
-(`?area=STEERING&answer=when.turning&answer=notice.stiff&q=clicking`), so reload, Back and
-shared links keep them. Each click changes the URL, which triggers one call:
+Picking the vehicle routes to `/diagnose/:year/:make/:model`, a step-by-step questionnaire:
+area → when → signs → context → describe → results, one question per screen. The step and the
+answers live in the URL (`?step=notice&area=STEERING&answer=when.turning&q=clicking`), so
+reload and shared links keep them; moving between steps adds a history entry, so the browser's
+Back goes back one question. The live count updates with every answer, and the list of
+complaints appears on the results step. Each click changes the URL, which triggers one call:
 
 ```
 GET /api/vehicles/diagnose?year=2018&make=HONDA&model=CIVIC&area=STEERING&answer=when.turning&take=20

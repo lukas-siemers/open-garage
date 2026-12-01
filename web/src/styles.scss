@@ -233,3 +233,55 @@ mark,
     margin: 0.25rem 0 0;
   }
 }
+
+/* Secondary button: Back, Skip, Edit answers. */
+.btn-ghost {
+  height: 2.75rem;
+  padding: 0 1.125rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+  white-space: nowrap;
+
+  &:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  &.small {
+    height: 2rem;
+    padding: 0 0.75rem;
+    font-size: 0.8125rem;
+  }
+}
+
+/* Loading placeholder and the "Request details" line under API-backed pages. */
+.skeleton {
+  height: 2.5rem;
+  margin-bottom: 0.75rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.request {
+  font-size: 0.8125rem;
+
+  summary {
+    color: var(--muted);
+    cursor: pointer;
+  }
+  code {
+    margin-right: 0.75rem;
+    word-break: break-all;
+  }
+  .status {
+    margin-right: 0.75rem;
+    color: var(--danger);
+    font-weight: 600;
+    &.status-ok {
+      color: var(--ok);
+    }
+  }
+}

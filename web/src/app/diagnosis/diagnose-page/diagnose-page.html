@@ -3,7 +3,13 @@
 <header class="head">
   <div>
     <h1>{{ year() }} {{ name(make()) }} {{ name(model()) }}</h1>
-    <p class="muted">Answer what you know. Each answer narrows the owner complaints down to ones like yours.</p>
+    <p class="muted">
+      @if (onResults()) {
+        Owner complaints that match your answers.
+      } @else {
+        Answer what you know, skip what you don't. Each answer narrows down the owner complaints.
+      }
+    </p>
   </div>
   @if (result(); as r) {
     <div class="tally" aria-live="polite">
@@ -12,20 +18,6 @@
     </div>
   }
 </header>
-
-@if (chosen().length || q()) {
-  <div class="chosen">
-    @for (c of chosen(); track c.answer.id) {
-      <button type="button" class="chip on" (click)="toggle(c.question, c.answer)" [attr.aria-label]="'Remove ' + c.label">
-        {{ c.label }} <span aria-hidden="true">×</span>
-      </button>
-    }
-    @if (q()) {
-      <button type="button" class="chip on" (click)="clearText()">"{{ q() }}" <span aria-hidden="true">×</span></button>
-    }
-    <button type="button" class="link" (click)="startOver()">Start over</button>
-  </div>
-}
 
 @if (error(); as e) {
   <div class="card alert" role="alert">
@@ -40,107 +32,154 @@
       <p><strong>No complaints for this vehicle.</strong></p>
       <p class="muted">It may not be in the loaded data. <a routerLink="/">Pick another vehicle</a>.</p>
     </div>
-  } @else {
-    <div class="cols" [class.busy]="loading()">
-      <aside class="questions">
-        @for (question of r.questions; track question.id) {
-          <section class="card question">
-            <h2>{{ question.title }}</h2>
-            <p class="hint">{{ question.hint }}</p>
+  } @else if (!onResults()) {
+    <!-- ===== The questionnaire: one step at a time ===== -->
+    <ol class="progress" aria-label="Questions">
+      @for (p of progress(); track p.id; let i = $index) {
+        <li [class.done]="p.done" [class.current]="p.current" [attr.aria-current]="p.current ? 'step' : null">
+          <span class="dot">{{ p.done ? '✓' : i + 1 }}</span>
+          <span class="step-name">{{ p.name }}</span>
+        </li>
+      }
+    </ol>
 
-            @if (question.singleChoice) {
-              @for (a of question.answers; track a.id) {
-                <button
-                  type="button"
-                  class="area"
-                  [attr.aria-pressed]="a.selected"
-                  [disabled]="!a.selected && a.count === 0"
-                  (click)="toggle(question, a)"
-                >
-                  <span class="area-name">
-                    {{ label(a.label).area }}
-                    @if (label(a.label).detail; as detail) {
-                      <span class="muted">· {{ detail }}</span>
-                    }
-                  </span>
-                  <span class="n">{{ a.count | number }}</span>
-                  <span class="bar"><i [style.width.%]="(a.count / areaMax()) * 100"></i></span>
-                </button>
-              }
-            } @else {
-              <div class="chips">
-                @for (a of question.answers; track a.id) {
-                  <button
-                    type="button"
-                    class="chip"
-                    [class.on]="a.selected"
-                    [attr.aria-pressed]="a.selected"
-                    [disabled]="!a.selected && a.count === 0"
-                    (click)="toggle(question, a)"
-                  >
-                    {{ a.label }} <small>{{ a.count | number }}</small>
-                  </button>
-                }
-              </div>
+    <section class="card wizard" [class.busy]="loading()">
+      @if (question(); as question) {
+        <p class="step-count muted">Question {{ stepIndex() + 1 }} of {{ progress().length }}</p>
+        <h2>{{ question.title }}</h2>
+        <p class="hint">
+          {{ question.singleChoice ? 'Pick one. The number is how many complaints mention it.' : 'Pick any that apply. Numbers show how many complaints would still match.' }}
+        </p>
+
+        @if (question.singleChoice) {
+          <div class="areas">
+            @for (a of question.answers; track a.id) {
+              <button
+                type="button"
+                class="area"
+                [attr.aria-pressed]="a.selected"
+                [disabled]="!a.selected && a.count === 0"
+                (click)="toggle(question, a)"
+              >
+                <span class="area-name">
+                  {{ label(a.label).area }}
+                  @if (label(a.label).detail; as detail) {
+                    <span class="muted">· {{ detail }}</span>
+                  }
+                </span>
+                <span class="n">{{ a.count | number }}</span>
+                <span class="bar"><i [style.width.%]="(a.count / areaMax()) * 100"></i></span>
+              </button>
             }
-          </section>
-        }
-
-        <section class="card question">
-          <h2><label for="describe">Describe it</label></h2>
-          <p class="hint">Complaints using more of your words rank higher</p>
-          <input id="describe" type="search" placeholder="e.g. clicking, battery, airbag" [value]="textDraft()" (input)="onType($event)" />
-        </section>
-      </aside>
-
-      <section class="matches">
-        <h2 class="matches-title">
-          {{ r.matching | number }} matching complaint{{ r.matching === 1 ? '' : 's' }}
-          <span class="muted">{{ r.rankedBy === 'relevance' ? 'best match first' : 'newest first' }}</span>
-        </h2>
-
-        @for (c of r.complaints; track c.odiNo) {
-          <article class="card complaint">
-            <div class="meta">
-              @for (component of c.components; track component) {
-                <span class="tag">{{ label(component).area }}</span>
-              }
-              @if (c.crash) {
-                <span class="badge badge-crash">Crash</span>
-              }
-              @if (c.fire) {
-                <span class="badge badge-fire">Fire</span>
-              }
-              @if (c.miles) {
-                <span>{{ c.miles | number }} mi</span>
-              }
-              @if (c.incidentDate) {
-                <span>{{ c.incidentDate }}</span>
-              }
-              <span class="muted">#{{ c.odiNo }}</span>
-            </div>
-            <!-- One line on purpose: line breaks here would show up as spaces around each highlight. -->
-            <p>@for (part of parts(c); track $index) {<span [class.hit]="part.hit">{{ part.text }}</span>}</p>
-          </article>
-        } @empty {
-          <div class="card empty">
-            <p><strong>No complaints match all of these answers.</strong></p>
-            <p class="muted">Remove an answer above. Owners may describe the problem with other words.</p>
+          </div>
+        } @else {
+          <div class="options">
+            @for (a of question.answers; track a.id) {
+              <button
+                type="button"
+                class="option"
+                [attr.aria-pressed]="a.selected"
+                [disabled]="!a.selected && a.count === 0"
+                (click)="toggle(question, a)"
+              >
+                <span class="check" aria-hidden="true">{{ a.selected ? '✓' : '' }}</span>
+                <span class="option-label">{{ a.label }}</span>
+                <span class="n">{{ a.count | number }}</span>
+              </button>
+            }
           </div>
         }
+      } @else if (onDescribe()) {
+        <p class="step-count muted">Question {{ stepIndex() + 1 }} of {{ progress().length }}</p>
+        <h2><label for="describe">Describe it in your own words</label></h2>
+        <p class="hint">Optional. Complaints using more of your words come first.</p>
+        <input
+          id="describe"
+          type="search"
+          placeholder="e.g. clicking when I turn the key"
+          [value]="textDraft()"
+          (input)="onType($event)"
+          (keydown.enter)="showResults()"
+        />
+      }
 
-        @if (r.complaints.length < r.matching) {
-          <button type="button" class="more" (click)="showMore()" [disabled]="loading()">
-            Show more ({{ r.matching - r.complaints.length | number }} left)
+      <div class="nav">
+        <button type="button" class="btn-ghost" (click)="back()">← Back</button>
+        @if (onDescribe()) {
+          <button type="button" class="btn-primary" (click)="showResults()">Show {{ r.matching | number }} results</button>
+        } @else if (question()?.singleChoice) {
+          <button type="button" class="btn-ghost" (click)="next()">{{ answered() ? 'Next →' : 'Not sure, skip →' }}</button>
+        } @else {
+          <button type="button" [class]="answered() ? 'btn-primary' : 'btn-ghost'" (click)="next()">
+            {{ answered() ? 'Next →' : 'Skip →' }}
           </button>
         }
-
-        <p class="note muted">
-          Answers filter by keywords in the owner's text; results are ranked with Postgres full-text search. Keyword
-          matching can't read meaning yet: "no warning light" still counts as a warning-light match.
-        </p>
-      </section>
+      </div>
+    </section>
+  } @else {
+    <!-- ===== Results ===== -->
+    <div class="chosen">
+      @for (c of chosen(); track c.answer.id) {
+        <button type="button" class="chip on" (click)="toggle(c.question, c.answer)" [attr.aria-label]="'Remove ' + c.label">
+          {{ c.label }} <span aria-hidden="true">×</span>
+        </button>
+      }
+      @if (q()) {
+        <button type="button" class="chip on" (click)="clearText()">"{{ q() }}" <span aria-hidden="true">×</span></button>
+      }
+      <button type="button" class="btn-ghost small" (click)="editAnswers()">Edit answers</button>
+      @if (chosen().length || q()) {
+        <button type="button" class="link" (click)="startOver()">Start over</button>
+      }
     </div>
+
+    <section class="matches" [class.busy]="loading()">
+      <h2 class="matches-title">
+        {{ r.matching | number }} matching complaint{{ r.matching === 1 ? '' : 's' }}
+        <span class="muted">{{ r.rankedBy === 'relevance' ? 'best match first' : 'newest first' }}</span>
+      </h2>
+
+      @for (c of r.complaints; track c.odiNo) {
+        <article class="card complaint">
+          <div class="meta">
+            @for (component of c.components; track component) {
+              <span class="tag">{{ label(component).area }}</span>
+            }
+            @if (c.crash) {
+              <span class="badge badge-crash">Crash</span>
+            }
+            @if (c.fire) {
+              <span class="badge badge-fire">Fire</span>
+            }
+            @if (c.miles) {
+              <span>{{ c.miles | number }} mi</span>
+            }
+            @if (c.incidentDate) {
+              <span>{{ c.incidentDate }}</span>
+            }
+            <span class="muted">#{{ c.odiNo }}</span>
+          </div>
+          <!-- One line on purpose: line breaks here would show up as spaces around each highlight. -->
+          <p>@for (part of parts(c); track $index) {<span [class.hit]="part.hit">{{ part.text }}</span>}</p>
+        </article>
+      } @empty {
+        <div class="card empty">
+          <p><strong>No complaints match all of these answers.</strong></p>
+          <p class="muted">Remove an answer above. Owners may describe the problem with other words.</p>
+        </div>
+      }
+
+      @if (r.complaints.length < r.matching) {
+        <button type="button" class="more" (click)="showMore()" [disabled]="loading()">
+          Show more ({{ r.matching - r.complaints.length | number }} left)
+        </button>
+      }
+
+      <p class="note muted">
+        Answers filter by keywords in the owner's text; results are ranked with Postgres full-text search. Keyword
+        matching can't read meaning yet: "no warning light" still counts as a warning-light match.
+      </p>
+    </section>
   }
 } @else if (loading()) {
   <div class="card skeleton-card" aria-busy="true">

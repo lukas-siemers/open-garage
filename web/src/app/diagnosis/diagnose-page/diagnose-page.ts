@@ -13,6 +13,19 @@ import { DiagnosisService } from '../diagnosis.service';
 
 const PAGE_SIZE = 20;
 
+/** The last two steps are fixed; the question steps come from the API (area, when, notice, context). */
+const DESCRIBE = 'describe';
+const RESULTS = 'results';
+
+/** Short names for the progress bar. */
+const STEP_NAMES: Record<string, string> = {
+  area: 'Area',
+  when: 'When',
+  notice: 'Signs',
+  context: 'Context',
+  [DESCRIBE]: 'Describe',
+};
+
 interface RequestLog {
   url: string;
   status: number;
@@ -20,11 +33,13 @@ interface RequestLog {
 }
 
 /**
- * Step 2: the questionnaire, at /diagnose/:year/:make/:model.
+ * Step 2: the questionnaire, at /diagnose/:year/:make/:model, one question per screen, then
+ * the results.
  *
- * The answers live in the URL (?area=STEERING&answer=when.turning&q=clicking), so reloading,
- * Back and sharing a link all keep them. Flow: click an answer -> URL changes -> the inputs
- * below change -> `request` recomputes -> a new API call -> the page re-renders.
+ * Everything lives in the URL (?step=when&area=STEERING&answer=when.turning&q=clicking), so
+ * reloading and sharing a link keep it. Moving between steps adds a history entry (Back goes
+ * back one question); picking answers doesn't. Flow: click -> URL changes -> the inputs below
+ * change -> `request` recomputes -> a new API call -> the page re-renders.
  */
 @Component({
   selector: 'app-diagnose-page',
@@ -43,6 +58,7 @@ export class DiagnosePage {
   readonly area = input<string>();
   readonly answer = input<string | string[]>(); // one ?answer= is a string, several are an array
   readonly q = input<string>();
+  readonly step = input<string>();
 
   protected readonly take = signal(PAGE_SIZE);
   protected readonly answers = computed(() => {
@@ -81,6 +97,35 @@ export class DiagnosePage {
   protected readonly areaMax = computed(() =>
     Math.max(1, ...(this.result()?.questions.find((q) => q.singleChoice)?.answers.map((a) => a.count) ?? [])),
   );
+
+  // --- wizard ---
+
+  /** Step ids in order: one per question, then "describe", then "results". */
+  protected readonly steps = computed(() => [
+    ...(this.result()?.questions.map((q) => q.id) ?? ['area']),
+    DESCRIBE,
+    RESULTS,
+  ]);
+
+  /** The step on screen. Old links with answers but no step open on the results. */
+  protected readonly currentStep = computed(() => {
+    const step = this.step();
+    if (step && this.steps().includes(step)) return step;
+    return this.answers().length || this.area() || this.q() ? RESULTS : this.steps()[0];
+  });
+
+  protected readonly stepIndex = computed(() => this.steps().indexOf(this.currentStep()));
+  /** Steps shown in the progress bar (everything before the results). */
+  protected readonly progress = computed(() =>
+    this.steps()
+      .slice(0, -1)
+      .map((id, i) => ({ id, name: STEP_NAMES[id] ?? id, done: i < this.stepIndex(), current: i === this.stepIndex() })),
+  );
+  protected readonly question = computed(() => this.result()?.questions.find((q) => q.id === this.currentStep()) ?? null);
+  protected readonly onResults = computed(() => this.currentStep() === RESULTS);
+  protected readonly onDescribe = computed(() => this.currentStep() === DESCRIBE);
+  /** Whether the current question has an answer yet (Next vs Skip). */
+  protected readonly answered = computed(() => this.question()?.answers.some((a) => a.selected) ?? this.textDraft().trim() !== '');
 
   protected readonly name = vehicleName;
   protected readonly label = componentLabel;
@@ -123,7 +168,12 @@ export class DiagnosePage {
 
   protected toggle(question: QuestionResult, answer: AnswerResult): void {
     if (question.singleChoice) {
-      this.setQuery({ area: answer.selected ? null : answer.id });
+      // One answer only: picking it moves straight on to the next question.
+      if (answer.selected) {
+        this.setQuery({ area: null });
+      } else {
+        this.goTo(this.nextStep(), { area: answer.id });
+      }
       return;
     }
     const next = answer.selected ? this.answers().filter((id) => id !== answer.id) : [...this.answers(), answer.id];
@@ -141,10 +191,42 @@ export class DiagnosePage {
     this.typed.next('');
   }
 
+  protected next(): void {
+    this.goTo(this.nextStep());
+  }
+
+  protected back(): void {
+    const i = this.stepIndex();
+    if (i <= 0) {
+      void this.router.navigate(['/']);
+    } else {
+      this.goTo(this.steps()[i - 1]);
+    }
+  }
+
+  /** Last step: use what's typed right away (don't wait for the typing pause) and show results. */
+  protected showResults(): void {
+    this.goTo(RESULTS, { q: this.textDraft().trim() || null });
+  }
+
+  protected editAnswers(): void {
+    this.goTo(this.steps()[0]);
+  }
+
+  private nextStep(): string {
+    return this.steps()[Math.min(this.stepIndex() + 1, this.steps().length - 1)];
+  }
+
+  /** Move to another step (a new history entry, so Back returns here), optionally changing answers too. */
+  private goTo(step: string, params: Params = {}): void {
+    this.take.set(PAGE_SIZE);
+    void this.router.navigate([], { queryParams: { ...params, step }, queryParamsHandling: 'merge' });
+  }
+
   protected startOver(): void {
     this.textDraft.set('');
     this.take.set(PAGE_SIZE);
-    void this.router.navigate([], { queryParams: {}, replaceUrl: true });
+    void this.router.navigate([], { queryParams: { step: this.steps()[0] } });
   }
 
   protected showMore(): void {
