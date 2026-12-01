@@ -64,8 +64,6 @@ BenchmarkDotNet.Artifacts/
 project.lock.json
 project.fragment.lock.json
 artifacts/
-angular.json
-package-lock.json
 
 # Tye
 .tye/
