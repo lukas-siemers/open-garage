@@ -1,20 +1,24 @@
 /**
- * Binary vehicles: an SUV, a sedan and a pickup truck drawn entirely from flickering 0s and 1s,
- * morphing into each other in a loop. Canvas 2D, no dependencies, transparent background.
+ * Binary vehicles: an SUV, a sedan and a pickup truck built in 3D from flickering 0s and 1s,
+ * slowly rotating and morphing into each other in a loop. Canvas 2D, no dependencies,
+ * transparent background.
  *
  * Framework-free: give it a <canvas> and call destroy() when done. The Angular component next to
  * this file wraps it; a React wrapper is a few lines (see docs/binary-vehicles.md).
  *
  * How it works
- *  1. Each vehicle is hand-drawn as vector paths (body, windows, wheels, seams, lights) in a
- *     1000 x 400 box, and rendered once to an offscreen mask: red = body, green = contour lines.
- *  2. N target points are sampled from each mask: half on contours (so outlines read crisply),
- *     half inside the body. Sorting targets by x lets particle i travel to a nearby spot in the
- *     next vehicle, so a morph looks like the same data reorganising.
- *  3. Each frame, every particle (one digit) is positioned between its current and next target,
- *     with a scatter "bump" mid-morph (the dissolve into flowing data), a small drift, and its own
- *     flicker timer that flips it between 0 and 1.
- *  4. Digits are pre-rendered sprites (2 digits x 3 sizes x 3 tones), so a frame is ~1,500
+ *  1. Each vehicle is hand-drawn as a side profile (vector paths: body, windows, wheels, seams,
+ *     lights) in a 1000 x 400 box and rendered once to an offscreen mask: red = body,
+ *     green = contour lines.
+ *  2. The profile becomes a 3D point cloud: contours and panels on both sides of the car (at its
+ *     real width), the roofline, hood and trunk swept across the width as top surfaces, front and
+ *     rear faces, and tyre treads with thickness.
+ *  3. Points are sorted along the vehicle's length, so particle i sits at a similar spot in every
+ *     vehicle and a morph moves each digit a short way, like data reorganising.
+ *  4. Each frame every point is rotated (yaw, plus a slight downward view) and projected with
+ *     perspective: nearer digits are larger and brighter. Each digit flips between 0 and 1 on
+ *     its own timer.
+ *  5. Digits are pre-rendered sprites (2 digits x 3 sizes x 3 tones), so a frame is ~2,000
  *     drawImage calls with no text layout. Cheap enough for 60 FPS on phones.
  */
 
@@ -29,17 +33,18 @@ export interface BinaryVehiclesOptions {
   holdSeconds?: number;
   /** Seconds a morph from one vehicle to the next takes. */
   morphSeconds?: number;
+  /** Seconds per full turn; 0 stops the rotation. */
+  turnSeconds?: number;
 }
 
 const BOX_W = 1000;
 const BOX_H = 400;
 const MASK_SCALE = 0.5; // mask is 500 x 200 px; 1 mask px = 2 box units
 const AMBIENT_SHARE = 0.06; // share of digits that float freely around the vehicle
-const EDGE_SHARE = 0.6; // share of vehicle digits placed on contour lines
 const TAU = Math.PI * 2;
 
 // ---------------------------------------------------------------------------------------------
-// Vehicle geometry, side view facing right, in a 1000 x 400 box. SVG path syntax, read by Path2D.
+// Vehicle side profiles, facing right, in a 1000 x 400 box (made 3D by buildVehicle below). SVG path syntax, read by Path2D.
 // Wheel arches are drawn into the body outline with SVG arcs (A ...), so the body wraps the tyres.
 // ---------------------------------------------------------------------------------------------
 
@@ -55,6 +60,8 @@ interface VehicleShape {
   windows: string; // cut out of the body (glass)
   lines: string; // contour details: seams, belt line, lights, mirror, rails
   wheels: Wheel[];
+  /** Half the vehicle's width, in profile units (the vehicles are ~930 long). */
+  halfWidth: number;
 }
 
 const VEHICLES: VehicleShape[] = [
@@ -80,6 +87,7 @@ const VEHICLES: VehicleShape[] = [
       { x: 205, y: 312, r: 64 },
       { x: 790, y: 312, r: 64 },
     ],
+    halfWidth: 190,
   },
   {
     name: 'Sedan',
@@ -101,6 +109,7 @@ const VEHICLES: VehicleShape[] = [
       { x: 215, y: 318, r: 58 },
       { x: 775, y: 318, r: 58 },
     ],
+    halfWidth: 172,
   },
   {
     name: 'Pickup truck',
@@ -125,14 +134,20 @@ const VEHICLES: VehicleShape[] = [
       { x: 215, y: 315, r: 62 },
       { x: 790, y: 315, r: 62 },
     ],
+    halfWidth: 185,
   },
 ];
-
-// ---------------------------------------------------------------------------------------------
 
 interface Point {
   x: number;
   y: number;
+}
+
+interface Point3 {
+  x: number;
+  y: number;
+  z: number;
+  edge: boolean;
 }
 
 /** Small seeded RNG, so every page load lays digits out the same way (no "lucky/unlucky" loads). */
@@ -143,8 +158,18 @@ function rng(seed: number): () => number {
 
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 
-/** Renders a vehicle to an offscreen mask and returns its body pixels and contour pixels. */
-function sampleVehicle(shape: VehicleShape): { fill: Point[]; edge: Point[] } {
+interface Mask {
+  fill: Point[];
+  edge: Point[];
+  /** Top of the body for each mask column (NaN where empty): the roofline, hood and trunk. */
+  top: Float32Array;
+  /** Front-most and rear-most body x for each mask row (NaN where empty). */
+  front: Float32Array;
+  rear: Float32Array;
+}
+
+/** Renders a vehicle's side profile to an offscreen mask and reads it back. */
+function sampleVehicle(shape: VehicleShape): Mask {
   const w = BOX_W * MASK_SCALE;
   const h = BOX_H * MASK_SCALE;
   const canvas = document.createElement('canvas');
@@ -204,21 +229,38 @@ function sampleVehicle(shape: VehicleShape): { fill: Point[]; edge: Point[] } {
     }
   }
 
+  // Body outline only (no wheels), for the top surface and the front and rear faces.
+  const outline = document.createElement('canvas');
+  outline.width = w;
+  outline.height = h;
+  const o = outline.getContext('2d', { willReadFrequently: true })!;
+  o.scale(MASK_SCALE, MASK_SCALE);
+  o.fill(body);
+  const outlineData = o.getImageData(0, 0, w, h).data;
+
   const data = ctx.getImageData(0, 0, w, h).data;
   const fill: Point[] = [];
   const edge: Point[] = [];
+  const top = new Float32Array(w).fill(NaN);
+  const front = new Float32Array(h).fill(NaN);
+  const rear = new Float32Array(h).fill(NaN);
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const i = (y * w + x) * 4;
       const p = { x: x / MASK_SCALE, y: y / MASK_SCALE };
       if (data[i + 1] > 128) edge.push(p);
       else if (data[i] > 128) fill.push(p);
+      if (outlineData[i + 3] > 128) {
+        if (Number.isNaN(top[x])) top[x] = p.y;
+        if (Number.isNaN(rear[y])) rear[y] = p.x;
+        front[y] = p.x;
+      }
     }
   }
-  return { fill, edge };
+  return { fill, edge, top, front, rear };
 }
 
-/** Picks exactly `count` points (with jitter) from a pool, roughly evenly spread. */
+/** Picks `count` points (with jitter) from a pool, roughly evenly spread. */
 function pick(pool: Point[], count: number, random: () => number): Point[] {
   const out: Point[] = [];
   for (let k = 0; k < count; k++) {
@@ -230,6 +272,76 @@ function pick(pool: Point[], count: number, random: () => number): Point[] {
   return out;
 }
 
+/** Indices of a mask array that have a value. */
+function filled(values: Float32Array): number[] {
+  const out: number[] = [];
+  values.forEach((v, i) => {
+    if (!Number.isNaN(v)) out.push(i);
+  });
+  return out;
+}
+
+/**
+ * Turns a side profile into `count` 3D points centred on the origin (x along the vehicle,
+ * y down, z across). Shares: side contours 52%, side panels 9%, top surface 20%,
+ * front and rear faces 8%, tyre treads 11%.
+ */
+function buildVehicle(shape: VehicleShape, count: number, random: () => number): Point3[] {
+  const mask = sampleVehicle(shape);
+  const half = shape.halfWidth;
+  const side = () => (random() < 0.5 ? -half : half);
+  const cx = BOX_W / 2;
+  const cy = 245; // roughly the vehicle's vertical middle
+  const out: Point3[] = [];
+  const add = (x: number, y: number, z: number, edge: boolean) => out.push({ x: x - cx, y: y - cy, z, edge });
+
+  const nEdge = Math.round(count * 0.52);
+  const nFill = Math.round(count * 0.09);
+  const nTop = Math.round(count * 0.2);
+  const nEnds = Math.round(count * 0.08);
+  const nTread = count - nEdge - nFill - nTop - nEnds;
+
+  for (const p of pick(mask.edge, nEdge, random)) add(p.x, p.y, side(), true);
+  for (const p of pick(mask.fill, nFill, random)) add(p.x, p.y, side(), false);
+
+  // Top surface: the roofline swept across the width. Roofs are narrower than the body
+  // ("tumblehome"), so the higher the surface, the narrower the sweep.
+  const columns = filled(mask.top);
+  const tops = columns.map((c) => mask.top[c]);
+  const topMin = Math.min(...tops);
+  const topMax = Math.max(...tops);
+  for (let k = 0; k < nTop; k++) {
+    const c = columns[Math.floor(random() * columns.length)];
+    const y = mask.top[c];
+    const taper = 0.8 + 0.18 * ((y - topMin) / Math.max(1, topMax - topMin));
+    // Every fourth point traces the surface's side edges, so the top reads as a shape, not a haze.
+    const rim = k % 4 === 0;
+    const z = rim ? Math.sign(random() - 0.5) * half * taper : (random() * 2 - 1) * half * taper;
+    add((c + random()) / MASK_SCALE, y + random() * 3, z, rim);
+  }
+
+  // Front and rear faces.
+  const rows = filled(mask.front);
+  for (let k = 0; k < nEnds; k++) {
+    const r = rows[Math.floor(random() * rows.length)];
+    const atFront = random() < 0.55;
+    const x = atFront ? mask.front[r] : mask.rear[r];
+    add(x + (atFront ? -random() * 6 : random() * 6), r / MASK_SCALE, (random() * 2 - 1) * half * 0.92, false);
+  }
+
+  // Tyre treads: each wheel is a cylinder at the side of the car, not a flat disc.
+  const tyreWidth = half * 0.3;
+  for (let k = 0; k < nTread; k++) {
+    const wheel = shape.wheels[Math.floor(random() * shape.wheels.length)];
+    const a = random() * TAU;
+    const r = wheel.r * (0.96 + random() * 0.04);
+    const z = Math.sign(random() - 0.5) * (half - random() * tyreWidth);
+    add(wheel.x + Math.cos(a) * r, wheel.y + Math.sin(a) * r, z, true);
+  }
+
+  return out;
+}
+
 function shuffle<T>(items: T[], random: () => number): T[] {
   for (let i = items.length - 1; i > 0; i--) {
     const j = Math.floor(random() * (i + 1));
@@ -238,6 +350,10 @@ function shuffle<T>(items: T[], random: () => number): T[] {
   return items;
 }
 
+const CAMERA_DISTANCE = 1700; // perspective strength: smaller = stronger
+const PITCH = 0.3; // look down slightly, so roofs and hoods are visible
+const STILL_ANGLE = -0.62; // three-quarter front view (for reduced motion)
+
 export class BinaryVehicles {
   private readonly ctx: CanvasRenderingContext2D;
   private readonly amber: string;
@@ -245,20 +361,21 @@ export class BinaryVehicles {
   private readonly density: number;
   private readonly hold: number;
   private readonly morph: number;
+  private readonly turn: number;
 
   // Layout (CSS pixels)
   private width = 0;
   private height = 0;
   private dpr = 1;
-  private scale = 1; // box units -> CSS px
-  private offsetX = 0;
-  private offsetY = 0;
-  private digitPx = 8; // base digit size in CSS px
+  private scale = 1; // world units -> CSS px
+  private centerX = 0;
+  private centerY = 0;
+  private digitPx = 8; // base digit size in world units
 
-  // Particles (struct of arrays, for speed)
+  // Particles (struct of arrays, for speed). Positions are x, y, z triples in world units.
   private count = 0;
-  private targets: Float32Array[] = []; // per stage: x,y pairs in box units
-  private onEdge: Uint8Array[] = []; // per stage: 1 if the digit sits on a contour there
+  private targets: Float32Array[] = []; // per vehicle
+  private onEdge: Uint8Array[] = []; // per vehicle: 1 if the digit is on a contour there
   private cloud!: Float32Array; // starting positions: a loose cloud of data
   private size!: Uint8Array; // 0 small, 1 medium, 2 large
   private tone!: Uint8Array; // 0 amber, 1 ivory
@@ -268,8 +385,7 @@ export class BinaryVehicles {
   private baseAlpha!: Float32Array;
   private flash!: Float32Array; // 0..1, decays
   private delay!: Float32Array; // morph wave delay, 0..0.45
-  private scatterX!: Float32Array; // where a digit drifts mid-morph (box units)
-  private scatterY!: Float32Array;
+  private scatter!: Float32Array; // where a digit drifts mid-morph (x, y, z)
   private phase!: Float32Array; // drift phase
   private ambient!: Uint8Array; // 1 = floats freely, never part of the vehicle
 
@@ -280,6 +396,7 @@ export class BinaryVehicles {
   private time = 0;
   private stage = 0; // vehicle the particles are heading to
   private from: Float32Array | null = null; // positions the current morph started from
+  private fromEdge: Uint8Array | null = null;
   private stageStart = 0;
   private frame = 0;
   private lastNow = 0;
@@ -304,6 +421,7 @@ export class BinaryVehicles {
     this.density = options.density ?? 1;
     this.hold = options.holdSeconds ?? 3.6;
     this.morph = options.morphSeconds ?? 3;
+    this.turn = options.turnSeconds ?? 22;
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(canvas);
@@ -342,10 +460,10 @@ export class BinaryVehicles {
     this.canvas.width = Math.round(rect.width * this.dpr);
     this.canvas.height = Math.round(rect.height * this.dpr);
 
-    // Fit the 1000 x 400 vehicle box, with room around it for the data cloud.
-    this.scale = Math.min((rect.width * 0.94) / BOX_W, (rect.height * 0.82) / BOX_H);
-    this.offsetX = (rect.width - BOX_W * this.scale) / 2;
-    this.offsetY = (rect.height - BOX_H * this.scale) / 2;
+    // Fit a side-on vehicle (the widest it gets while turning), with a little room around it.
+    this.scale = Math.min((rect.width * 0.9) / 1080, (rect.height * 0.86) / 560);
+    this.centerX = rect.width / 2;
+    this.centerY = rect.height / 2;
 
     if (this.count === 0) this.build();
     this.buildSprites();
@@ -355,14 +473,14 @@ export class BinaryVehicles {
 
   private build(): void {
     const random = rng(20181);
-    // About one digit per 110 px² of canvas. At least 1,000 so small screens still show detail,
-    // at most 2,200 so phones keep 60 FPS.
-    this.count = Math.round(Math.min(2200, Math.max(1000, (this.width * this.height) / 110)) * this.density);
+    // About one digit per 100 px² of canvas. At least 1,100 so small screens still show detail,
+    // at most 2,400 so phones keep 60 FPS.
+    this.count = Math.round(Math.min(2400, Math.max(1100, (this.width * this.height) / 100)) * this.density);
     const n = this.count;
     const ambientCount = Math.round(n * AMBIENT_SHARE);
     const vehicleCount = n - ambientCount;
 
-    this.cloud = new Float32Array(n * 2);
+    this.cloud = new Float32Array(n * 3);
     this.size = new Uint8Array(n);
     this.tone = new Uint8Array(n);
     this.digit = new Uint8Array(n);
@@ -371,8 +489,7 @@ export class BinaryVehicles {
     this.baseAlpha = new Float32Array(n);
     this.flash = new Float32Array(n);
     this.delay = new Float32Array(n);
-    this.scatterX = new Float32Array(n);
-    this.scatterY = new Float32Array(n);
+    this.scatter = new Float32Array(n * 3);
     this.phase = new Float32Array(n);
     this.ambient = new Uint8Array(n);
 
@@ -384,65 +501,64 @@ export class BinaryVehicles {
       else vehicleSlots.push(i);
     }
 
-    // Targets for each vehicle. Sorted by x, so vehicle slot k sits at about the same x in every
-    // vehicle: a morph then moves each digit a short way, like data reorganising.
-    let fillArea = 0;
+    const floating = (out: Float32Array, i: number, spread: number) => {
+      out[i * 3] = (random() * 2 - 1) * 560 * spread;
+      out[i * 3 + 1] = (random() * 2 - 1) * 230 * spread;
+      out[i * 3 + 2] = (random() * 2 - 1) * 380 * spread;
+    };
+
+    // Targets for each vehicle. Sorted by x (along the vehicle), so slot k sits at about the same
+    // place in every vehicle: a morph then moves each digit a short way, like data reorganising.
     this.onEdge = [];
     this.targets = VEHICLES.map((shape) => {
-      const { fill, edge } = sampleVehicle(shape);
-      fillArea += (fill.length + edge.length) / (MASK_SCALE * MASK_SCALE);
-      const edgeCount = Math.round(vehicleCount * EDGE_SHARE);
-      const points = [...pick(edge, edgeCount, random), ...pick(fill, vehicleCount - edgeCount, random)];
-      const tagged = points.map((p, k) => ({ ...p, edge: k < edgeCount }));
-      tagged.sort((p, q) => p.x - q.x);
-      const out = new Float32Array(n * 2);
+      const points = buildVehicle(shape, vehicleCount, random).sort((p, q) => p.x - q.x);
+      const out = new Float32Array(n * 3);
       const edgeFlags = new Uint8Array(n);
       vehicleSlots.forEach((slot, k) => {
-        out[slot * 2] = tagged[k].x;
-        out[slot * 2 + 1] = tagged[k].y;
-        edgeFlags[slot] = tagged[k].edge ? 1 : 0;
+        out[slot * 3] = points[k].x;
+        out[slot * 3 + 1] = points[k].y;
+        out[slot * 3 + 2] = points[k].z;
+        edgeFlags[slot] = points[k].edge ? 1 : 0;
       });
+      for (let i = 0; i < n; i++) if (this.ambient[i]) floating(out, i, 1);
       this.onEdge.push(edgeFlags);
-      for (let i = 0; i < n; i++) {
-        if (this.ambient[i]) {
-          out[i * 2] = -0.05 * BOX_W + random() * 1.1 * BOX_W;
-          out[i * 2 + 1] = -0.1 * BOX_H + random() * 1.2 * BOX_H;
-        }
-      }
       return out;
     });
-    // Digit size follows the spacing between digits, so density looks the same at any size.
-    this.digitPx = Math.sqrt(fillArea / VEHICLES.length / vehicleCount);
+    // Digit size follows the spacing between digits: the visible surface (both sides plus the
+    // top, about 2.6 x a ~930 x 250 side profile) shared by the vehicle digits.
+    this.digitPx = Math.sqrt((930 * 250 * 2.6) / vehicleCount) * 0.8;
 
     for (let i = 0; i < n; i++) {
       const r = random();
       // Depth: many small dim digits, fewer medium, a few large bright ones.
-      const size = r < 0.68 ? 0 : r < 0.92 ? 1 : 2;
+      const size = r < 0.7 ? 0 : r < 0.93 ? 1 : 2;
       this.size[i] = size;
       this.tone[i] = random() < (size === 2 ? 0.55 : 0.22) ? 1 : 0;
-      this.baseAlpha[i] = [0.32, 0.55, 0.82][size] + (random() - 0.5) * 0.18;
+      this.baseAlpha[i] = [0.36, 0.58, 0.85][size] + (random() - 0.5) * 0.16;
       this.digit[i] = random() < 0.5 ? 0 : 1;
       // Most digits flip every 0.6-4 s; one in six is "hot" and flips several times a second.
       this.flipRate[i] = random() < 0.16 ? 0.08 + random() * 0.18 : 0.6 + random() * 3.4;
       this.nextFlip[i] = random() * this.flipRate[i];
       this.phase[i] = random() * TAU;
-      // Morphs sweep left to right: a digit's start is delayed by its x position.
-      this.delay[i] = Math.min(0.45, (this.targets[0][i * 2] / BOX_W) * 0.38 + random() * 0.07);
-      // Mid-morph the data streams forward (to the right) and spreads out vertically.
-      this.scatterX[i] = (0.05 + random() * 0.3) * BOX_W;
-      this.scatterY[i] = (random() - 0.5) * 0.9 * BOX_H;
-      this.cloud[i * 2] = -0.1 * BOX_W + random() * 1.2 * BOX_W;
-      this.cloud[i * 2 + 1] = -0.15 * BOX_H + random() * 1.3 * BOX_H;
+      // Morphs sweep from the back of the vehicle to the front.
+      this.delay[i] = Math.min(0.45, ((this.targets[0][i * 3] + 500) / 1000) * 0.38 + random() * 0.07);
+      // Mid-morph the data streams forward and spreads out.
+      this.scatter[i * 3] = (0.05 + random() * 0.3) * 1000;
+      this.scatter[i * 3 + 1] = (random() - 0.5) * 360;
+      this.scatter[i * 3 + 2] = (random() - 0.5) * 420;
+      floating(this.cloud, i, 1.15);
     }
 
     this.from = this.cloud;
+    this.fromEdge = null;
     this.stage = 0;
     this.stageStart = 0;
     this.time = 0;
   }
 
   private buildSprites(): void {
-    const base = Math.max(4.5, Math.min(13, this.digitPx * this.scale * 0.95));
+    // Sprites are drawn at the largest size they'll be shown (near the camera) and scaled down.
+    const base = Math.max(5, Math.min(13, this.digitPx * this.scale)) * 1.25;
     const sizes = [base, base * 1.35, base * 1.85];
     const font = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace';
     this.sprites = [0, 1].map((d) =>
@@ -505,6 +621,7 @@ export class BinaryVehicles {
     // Advance to the next vehicle once this one has formed and been held.
     if (this.time - this.stageStart > this.morph + this.hold) {
       this.from = this.targets[this.stage];
+      this.fromEdge = this.onEdge[this.stage];
       this.stage = (this.stage + 1) % this.targets.length;
       this.stageStart = this.time;
     }
@@ -539,54 +656,78 @@ export class BinaryVehicles {
     const progress = Math.min(1, elapsed / this.morph); // 0..1 through the morph
     const holdProgress = Math.max(0, (elapsed - this.morph) / this.hold);
     const to = this.targets[still ? 0 : this.stage];
-    const from = still ? to : (this.from ?? to);
     const toEdge = this.onEdge[still ? 0 : this.stage];
-    // The cloud has no contours; otherwise "from" is the previous vehicle.
-    const fromEdge = from === this.cloud ? null : this.onEdge[(this.stage + this.onEdge.length - 1) % this.onEdge.length];
-    const s = this.scale;
-    const ox = this.offsetX;
-    const oy = this.offsetY;
+    const from = still ? to : (this.from ?? to);
+    const fromEdge = still ? toEdge : this.fromEdge;
     const t = this.time;
-    // A soft scan band sweeps across each formed vehicle once, like a hologram refresh.
-    const scan = still ? -1 : -0.15 + holdProgress * 1.3;
-    const drift = still ? 0 : 0.9;
+    const drift = still ? 0 : 1;
+
+    // Camera: turn around the vertical axis, look down slightly, with a gentle bob.
+    // The turn eases: slow through side and three-quarter views (where vehicles are easiest to
+    // recognise), quicker through the end-on views. Yaw 0 is side-on.
+    const turn = this.turn > 0 ? (t / this.turn) * TAU - 0.75 : 0;
+    const yaw = still || this.turn <= 0 ? STILL_ANGLE : turn - 0.35 * Math.sin(2 * turn);
+    const pitch = PITCH + (still ? 0 : Math.sin(t * 0.4) * 0.03);
+    const cosY = Math.cos(yaw);
+    const sinY = Math.sin(yaw);
+    const cosP = Math.cos(pitch);
+    const sinP = Math.sin(pitch);
+    const s = this.scale;
+    // A soft scan band sweeps along each formed vehicle once, like a hologram refresh.
+    const scan = still ? -9999 : (-0.15 + holdProgress * 1.3) * 1000 - 500;
 
     for (let i = 0; i < this.count; i++) {
-      // Left-to-right wave: each digit starts its move a little after the one to its left.
+      // Back-to-front wave: each digit starts its move a little after the one behind it.
       const u = Math.min(1, Math.max(0, (progress - this.delay[i]) / 0.55));
       const e = easeInOut(u);
       const bump = Math.sin(Math.PI * u); // 0 at both ends, 1 mid-morph: the "flowing data" moment
-      const a = this.ambient[i] ? 1 : 0;
+      const a = this.ambient[i];
+      const k = a ? 0 : bump;
+      const i3 = i * 3;
 
-      let x = from[i * 2] + (to[i * 2] - from[i * 2]) * e + this.scatterX[i] * bump * (1 - a);
-      let y = from[i * 2 + 1] + (to[i * 2 + 1] - from[i * 2 + 1]) * e + this.scatterY[i] * bump * (1 - a);
+      let x = from[i3] + (to[i3] - from[i3]) * e + this.scatter[i3] * k;
+      let y = from[i3 + 1] + (to[i3 + 1] - from[i3 + 1]) * e + this.scatter[i3 + 1] * k;
+      let z = from[i3 + 2] + (to[i3 + 2] - from[i3 + 2]) * e + this.scatter[i3 + 2] * k;
       // Ambient digits wander slowly; vehicle digits shimmer in place.
-      const wander = a ? 14 : 1.6;
-      x += Math.sin(t * (a ? 0.35 : 1.3) + this.phase[i]) * wander * drift;
-      y += Math.cos(t * (a ? 0.3 : 1.1) + this.phase[i] * 1.7) * wander * drift;
+      const wander = (a ? 16 : 1.8) * drift;
+      x += Math.sin(t * (a ? 0.35 : 1.3) + this.phase[i]) * wander;
+      y += Math.cos(t * (a ? 0.3 : 1.1) + this.phase[i] * 1.7) * wander;
+      z += Math.sin(t * (a ? 0.25 : 0.9) + this.phase[i] * 2.3) * wander;
+
+      // Rotate (yaw, then pitch) and project with perspective.
+      const rx = x * cosY + z * sinY;
+      const rz0 = -x * sinY + z * cosY;
+      const ry = y * cosP - rz0 * sinP;
+      const rz = y * sinP + rz0 * cosP;
+      const p = CAMERA_DISTANCE / (CAMERA_DISTANCE + rz);
+      // Nearer digits are brighter; the far side fades, so it shows through like a hologram
+      // without turning the vehicle into haze.
+      const depth = Math.min(1, Math.max(0.12, 0.62 - rz / 400));
 
       // Contour digits are bright, body digits dim: the vehicle reads as a lit wireframe.
       const edge = (fromEdge ? fromEdge[i] * (1 - e) : 0) + toEdge[i] * e;
-      let alpha = this.baseAlpha[i] * (0.42 + 0.68 * edge) * (1 - bump * 0.3);
-      if (a) alpha = this.baseAlpha[i] * 0.4;
-      if (scan > -0.1) {
-        const d = (x / BOX_W - scan) / 0.05;
-        alpha += 0.3 * Math.exp(-d * d);
-      }
+      let alpha = a
+        ? this.baseAlpha[i] * 0.35
+        : this.baseAlpha[i] * (0.4 + 0.7 * edge) * (1 - bump * 0.3) * depth;
+      const d = (x - scan) / 50;
+      alpha += 0.28 * Math.exp(-d * d) * depth;
       const flash = this.flash[i];
       const tone = flash > 0.35 ? 2 : this.tone[i];
       alpha = Math.min(1, alpha + flash * 0.6);
+      if (alpha < 0.02) continue;
 
       const sprite = this.sprites[this.digit[i]][this.size[i]][tone];
-      const w = sprite.width / this.dpr;
-      const h = sprite.height / this.dpr;
+      // Sprites are made at near-camera size; scale them down with distance.
+      const zoom = p * 0.8;
+      const w = (sprite.width / this.dpr) * zoom;
+      const h = (sprite.height / this.dpr) * zoom;
       ctx.globalAlpha = alpha;
       ctx.drawImage(
         sprite,
-        Math.round((ox + x * s - w / 2) * this.dpr),
-        Math.round((oy + y * s - h / 2) * this.dpr),
-        sprite.width,
-        sprite.height,
+        (this.centerX + rx * p * s - w / 2) * this.dpr,
+        (this.centerY + ry * p * s - h / 2) * this.dpr,
+        w * this.dpr,
+        h * this.dpr,
       );
     }
     ctx.globalAlpha = 1;
