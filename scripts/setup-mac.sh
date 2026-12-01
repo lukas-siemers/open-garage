@@ -34,7 +34,15 @@ say ".NET 10 SDK"
 if have dotnet && dotnet --list-sdks | grep -q '^10\.'; then
   ok "$(dotnet --list-sdks | grep '^10\.' | tail -1)"
 else
-  brew install --cask dotnet-sdk
+  # Not 'brew install --cask dotnet-sdk': that installs the newest major version, and
+  # global.json pins 10.0.x. Microsoft's script installs 10 side by side with any other SDK.
+  # --skip-non-versioned-files keeps an existing 'dotnet' executable: overwriting it in
+  # place makes macOS kill it on launch ("zsh: killed") until it is replaced as a new file.
+  skip=""
+  [ -x /usr/local/share/dotnet/dotnet ] && skip="--skip-non-versioned-files"
+  curl -sSL https://dot.net/v1/dotnet-install.sh \
+    | sudo bash -s -- --channel 10.0 --install-dir /usr/local/share/dotnet $skip
+  have dotnet || sudo ln -sf /usr/local/share/dotnet/dotnet /usr/local/bin/dotnet
   ok "installed (open a new terminal if 'dotnet' isn't found)"
 fi
 
