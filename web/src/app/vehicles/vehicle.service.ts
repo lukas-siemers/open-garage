@@ -1,7 +1,7 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
-import { VehicleProblems, VehicleQuery } from './vehicle-problems.model';
+import { NamedCount, VehicleProblems, VehicleQuery, YearCount } from './vehicle-problems.model';
 
 /**
  * Talks to the .NET API. The URL is relative ("/api/..."), so:
@@ -13,6 +13,20 @@ export class VehicleService {
   private readonly http = inject(HttpClient);
 
   static readonly topProblemsUrl = '/api/vehicles/top-problems';
+
+  // The pickers: year -> make -> model. Each list only has entries with complaints.
+
+  getYears(): Observable<YearCount[]> {
+    return this.http.get<YearCount[]>('/api/vehicles/years');
+  }
+
+  getMakes(year: number): Observable<NamedCount[]> {
+    return this.http.get<NamedCount[]>('/api/vehicles/makes', { params: { year } });
+  }
+
+  getModels(year: number, make: string): Observable<NamedCount[]> {
+    return this.http.get<NamedCount[]>('/api/vehicles/models', { params: { year, make } });
+  }
 
   getTopProblems(query: VehicleQuery): Observable<VehicleProblems> {
     const params = new HttpParams()

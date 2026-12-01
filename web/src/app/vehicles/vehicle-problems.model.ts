@@ -25,3 +25,15 @@ export interface VehicleQuery {
   model: string;
   year: number;
 }
+
+/** A make or model in a picker, from GET /api/vehicles/makes or /models. */
+export interface NamedCount {
+  name: string;
+  complaints: number;
+}
+
+/** A model year in the picker, from GET /api/vehicles/years. */
+export interface YearCount {
+  year: number;
+  complaints: number;
+}

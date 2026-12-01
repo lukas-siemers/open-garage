@@ -5,6 +5,21 @@ Accept: application/json
 
 ###
 
+GET {{OpenGarage.Api_HostAddress}}/api/vehicles/years
+Accept: application/json
+
+###
+
+GET {{OpenGarage.Api_HostAddress}}/api/vehicles/makes?year=2018
+Accept: application/json
+
+###
+
+GET {{OpenGarage.Api_HostAddress}}/api/vehicles/models?year=2018&make=honda
+Accept: application/json
+
+###
+
 GET {{OpenGarage.Api_HostAddress}}/api/vehicles/top-problems?make=honda&model=civic&year=2018
 Accept: application/json
 

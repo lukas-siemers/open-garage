@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Schema\001_complaints.sql" LogicalName="001_complaints.sql" />
+    <EmbeddedResource Include="Schema\002_vehicles.sql" LogicalName="002_vehicles.sql" />
   </ItemGroup>
 
   <PropertyGroup>

@@ -1,6 +1,7 @@
 using Npgsql;
 using OpenGarage.Api.Endpoints;
 using OpenGarage.Core.Complaints;
+using OpenGarage.Core.Vehicles;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -19,6 +20,7 @@ builder.Services.AddSingleton(sp =>
     return NpgsqlDataSource.Create(connectionString);
 });
 builder.Services.AddSingleton<ComplaintQueries>();
+builder.Services.AddSingleton<VehicleCatalog>();
 
 var app = builder.Build();
 

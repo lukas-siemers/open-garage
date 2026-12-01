@@ -1,31 +1,41 @@
 <section class="card search">
   <form [formGroup]="form" (ngSubmit)="search()" class="fields">
-    <label class="field">
-      <span class="field-label">Make</span>
-      <input formControlName="make" placeholder="Honda" autocomplete="off" />
-    </label>
-    <label class="field">
-      <span class="field-label">Model</span>
-      <input formControlName="model" placeholder="Civic" autocomplete="off" />
-    </label>
-    <label class="field field-year">
-      <span class="field-label">Year</span>
-      <input formControlName="year" type="number" min="1900" max="2100" />
-    </label>
-    <button class="btn-primary" type="submit" [disabled]="loading()">
+    <div class="field field-year">
+      <label class="field-label" for="pick-year">Year</label>
+      <app-search-select inputId="pick-year" formControlName="year" placeholder="Year" [options]="years()" [loading]="loadingYears()" />
+    </div>
+    <div class="field">
+      <label class="field-label" for="pick-make">Make</label>
+      <app-search-select
+        inputId="pick-make"
+        formControlName="make"
+        [placeholder]="year() ? 'Search makes' : 'Pick a year first'"
+        [options]="makes()"
+        [loading]="loadingMakes()"
+        [locked]="!year()"
+      />
+    </div>
+    <div class="field">
+      <label class="field-label" for="pick-model">Model</label>
+      <app-search-select
+        inputId="pick-model"
+        formControlName="model"
+        [placeholder]="make() ? 'Search models' : 'Pick a make first'"
+        [options]="models()"
+        [loading]="loadingModels()"
+        [locked]="!make()"
+      />
+    </div>
+    <button class="btn-primary" type="submit" [disabled]="loading() || form.invalid">
       {{ loading() ? 'Searching…' : 'Find problems' }}
     </button>
   </form>
-
-  @if (form.touched && form.invalid) {
-    <p class="hint-error">Enter a make, model and a year between 1900 and 2100.</p>
-  }
 
   <div class="examples">
     <span class="muted">Try</span>
     @for (example of examples; track example.model) {
       <button type="button" class="chip" (click)="useExample(example)">
-        {{ example.year }} {{ example.make }} {{ example.model }}
+        {{ example.year }} {{ name(example.make) }} {{ name(example.model) }}
       </button>
     }
   </div>
@@ -47,7 +57,7 @@
 } @else if (result(); as r) {
   <section class="card results" aria-live="polite">
     <header class="results-header">
-      <h2>{{ r.year }} {{ r.make | titlecase }} {{ r.model | titlecase }}</h2>
+      <h2>{{ r.year }} {{ name(r.make) }} {{ name(r.model) }}</h2>
       <p class="muted">{{ r.totalComplaints | number }} owner complaints filed with NHTSA</p>
     </header>
 

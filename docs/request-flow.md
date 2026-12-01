@@ -36,6 +36,33 @@ sequenceDiagram
 | 8 | `web/src/app/vehicles/vehicle-problems.model.ts` | The same DTOs in TypeScript (camelCase) |
 | 9 | `web/src/app/vehicles/top-problems/top-problems.html` | Renders the ranked list |
 
+## Picking the vehicle: year → make → model
+
+Before the search above runs, three small requests fill the dropdowns, each depending on the
+choice before it:
+
+```
+GET /api/vehicles/years                          → [{ "year": 2018, "complaints": 174 }, …]
+GET /api/vehicles/makes?year=2018                → [{ "name": "HONDA", "complaints": 78 }, …]
+GET /api/vehicles/models?year=2018&make=HONDA    → [{ "name": "CIVIC", "complaints": 41 }, …]
+```
+
+| File | What it does |
+| --- | --- |
+| `src/OpenGarage.Ingestion/Schema/002_vehicles.sql` | The `vehicle` catalog: a materialized view (a stored query result) of every make/model/year with complaints |
+| `src/OpenGarage.Ingestion/ComplaintLoader.cs` | Rebuilds the catalog after each load (`REFRESH MATERIALIZED VIEW vehicle`) |
+| `src/OpenGarage.Core/Vehicles/VehicleCatalog.cs` | The three picker queries |
+| `web/src/app/shared/search-select/` | Reusable searchable dropdown (type to filter, arrow keys + Enter) that works with Angular forms |
+| `web/src/app/vehicles/top-problems/top-problems.ts` | Loads the next list when a choice changes; picking the model starts the search |
+
+The catalog is built from the complaints, so the dropdowns only offer vehicles that have data,
+spelled exactly as in the complaint table. If you loaded complaints before the catalog existed,
+build it once:
+
+```bash
+dotnet run --project src/OpenGarage.Ingestion -- build-vehicles
+```
+
 ## DTOs: which record is for what
 
 - `Complaint` (`Core/Complaints/Complaint.cs`): **one row** of the NHTSA file. Used by ingestion
@@ -97,7 +124,8 @@ status and timing.
 | Status | Meaning | Fix |
 | --- | --- | --- |
 | 400 | Missing make/model, or year out of range | Check the inputs |
-| 503 "No complaint data loaded yet" | The `complaint` table doesn't exist | Run `load-complaints` |
+| 503 "No complaint data loaded yet" | The `complaint` table or `vehicle` catalog doesn't exist | Run `load-complaints`, or `build-vehicles` if complaints are already loaded |
 | 503 "Database unavailable" | API can't connect to Postgres | `docker compose up -d` |
 | "Cannot reach the API" (in the UI) | API isn't running | `dotnet run --project src/OpenGarage.Api` |
-| 200 with 0 complaints | Vehicle not in the loaded data | Use the SQL above to find vehicles that are |
+| 200 with 0 complaints | Vehicle not in the loaded data | Use the dropdowns, which only list vehicles with data |
+| Dropdowns empty after loading more data | Catalog is out of date | `build-vehicles` (`load-complaints` does this automatically) |

@@ -4,7 +4,7 @@ using OpenGarage.Core.Complaints;
 
 namespace OpenGarage.Ingestion;
 
-public sealed record LoadResult(long Written, long Filtered, long Malformed);
+public sealed record LoadResult(long Written, long Filtered, long Malformed, long Vehicles);
 
 /// <summary>
 /// Loads NHTSA complaint records into Postgres. Rows are streamed with COPY into a
@@ -95,18 +95,50 @@ public static class ComplaintLoader
 
         await tx.CommitAsync(ct);
 
-        return new LoadResult(written, filtered, malformed);
+        // Keep the make / model / year catalog in step with the complaints just loaded.
+        var vehicles = await RefreshVehiclesAsync(conn, ct);
+
+        return new LoadResult(written, filtered, malformed, vehicles);
     }
+
+    // Schema files run in order; each is idempotent (CREATE ... IF NOT EXISTS).
+    private static readonly string[] SchemaFiles = ["001_complaints.sql", "002_vehicles.sql"];
 
     private static async Task ApplySchemaAsync(NpgsqlConnection conn, CancellationToken ct)
     {
-        await using var stream = typeof(ComplaintLoader).Assembly.GetManifestResourceStream("001_complaints.sql")
-            ?? throw new InvalidOperationException("Embedded schema 001_complaints.sql is missing.");
-        using var reader = new StreamReader(stream);
-        var sql = await reader.ReadToEndAsync(ct);
+        foreach (var name in SchemaFiles)
+        {
+            await using var stream = typeof(ComplaintLoader).Assembly.GetManifestResourceStream(name)
+                ?? throw new InvalidOperationException($"Embedded schema {name} is missing.");
+            using var reader = new StreamReader(stream);
+            var sql = await reader.ReadToEndAsync(ct);
 
-        await using var cmd = new NpgsqlCommand(sql, conn);
-        await cmd.ExecuteNonQueryAsync(ct);
+            await using var cmd = new NpgsqlCommand(sql, conn);
+            await cmd.ExecuteNonQueryAsync(ct);
+        }
+    }
+
+    /// <summary>
+    /// Creates the schema if needed and rebuilds the <c>vehicle</c> catalog from the complaints
+    /// already in the database. Returns the number of vehicles (make + model + year) in it.
+    /// </summary>
+    public static async Task<long> BuildVehiclesAsync(string connectionString, CancellationToken ct)
+    {
+        await using var conn = new NpgsqlConnection(connectionString);
+        await conn.OpenAsync(ct);
+        await ApplySchemaAsync(conn, ct);
+        return await RefreshVehiclesAsync(conn, ct);
+    }
+
+    private static async Task<long> RefreshVehiclesAsync(NpgsqlConnection conn, CancellationToken ct)
+    {
+        await using (var refresh = new NpgsqlCommand("REFRESH MATERIALIZED VIEW vehicle", conn))
+        {
+            await refresh.ExecuteNonQueryAsync(ct);
+        }
+
+        await using var count = new NpgsqlCommand("SELECT count(*) FROM vehicle", conn);
+        return (long)(await count.ExecuteScalarAsync(ct))!;
     }
 
     // Must match the order of Columns.
