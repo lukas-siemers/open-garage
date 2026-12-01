@@ -31,14 +31,6 @@
     </button>
   </form>
 
-  <div class="examples">
-    <span class="muted">Try</span>
-    @for (example of examples; track example.model) {
-      <button type="button" class="chip" (click)="useExample(example)">
-        {{ example.year }} {{ name(example.make) }} {{ name(example.model) }}
-      </button>
-    }
-  </div>
 </section>
 
 @if (error(); as e) {

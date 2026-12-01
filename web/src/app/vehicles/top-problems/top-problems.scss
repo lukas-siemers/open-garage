@@ -18,15 +18,6 @@
   }
 }
 
-.examples {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-  margin-top: 1rem;
-  font-size: 0.875rem;
-}
-
 .alert {
   border-color: var(--danger);
   background: var(--danger-weak);

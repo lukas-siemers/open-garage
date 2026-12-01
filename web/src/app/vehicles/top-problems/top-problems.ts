@@ -40,12 +40,6 @@ export class TopProblems {
     model: new FormControl('', { nonNullable: true, validators: Validators.required }),
   });
 
-  protected readonly examples: VehicleQuery[] = [
-    { year: 2018, make: 'HONDA', model: 'CIVIC' },
-    { year: 2015, make: 'FORD', model: 'F-150' },
-    { year: 2012, make: 'TOYOTA', model: 'CAMRY' },
-  ];
-
   // Options for each picker, loaded from the API as earlier choices are made.
   protected readonly years = signal<SelectOption[]>([]);
   protected readonly makes = signal<SelectOption[]>([]);
