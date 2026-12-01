@@ -15,8 +15,9 @@ public class DiagnoserTests
     private static VehicleComplaint Complaint(long id, string[] components, string text, bool crash = false) =>
         new(id, components, crash, Fire: false, IncidentDate: null, ReceivedDate: null, Miles: null, text);
 
-    private static DiagnosisResult Run(string? area = null, string[]? answers = null, string? text = null) =>
-        Diagnoser.Evaluate(Complaints, new DiagnosisRequest(area, answers ?? [], text, Take: 10));
+    private static DiagnosisResult Run(
+        string? area = null, string[]? answers = null, string? text = null, Ranking ranking = Ranking.Relevance) =>
+        Diagnoser.Evaluate(Complaints, new DiagnosisRequest(area, answers ?? [], text, Take: 10, ranking));
 
     private static AnswerResult Answer(DiagnosisResult result, string id) =>
         result.Questions.SelectMany(q => q.Answers).Single(a => a.Id == id);
@@ -68,16 +69,44 @@ public class DiagnoserTests
     }
 
     [Fact]
-    public void FreeTextRequiresEveryWord()
+    public void NewestBaselineRequiresEveryWordOfFreeText()
     {
-        Assert.Equal(1, Run(text: "cold clicking").Matching);
-        Assert.Equal(0, Run(text: "cold smoke").Matching);
+        Assert.Equal(1, Run(text: "cold clicking", ranking: Ranking.Newest).Matching);
+        Assert.Equal(0, Run(text: "cold smoke", ranking: Ranking.Newest).Matching);
+    }
+
+    [Fact]
+    public void RelevanceKeepsComplaintsWherePostgresFoundAWordAndRanksThem()
+    {
+        // Relevance and TextMatch come from Postgres (VehicleComplaintStore); here we set them by hand.
+        VehicleComplaint[] scored =
+        [
+            Complaints[0] with { Relevance = 0.2, TextMatch = true },
+            Complaints[1] with { Relevance = 0.9, TextMatch = true },
+            Complaints[2] with { Relevance = 0.5, TextMatch = false },
+            Complaints[3] with { Relevance = 0.0, TextMatch = true },
+        ];
+
+        var result = Diagnoser.Evaluate(scored, new DiagnosisRequest(null, [], "steering", Take: 10));
+
+        Assert.Equal("relevance", result.RankedBy);
+        Assert.Equal([2L, 1L, 4L], result.Complaints.Select(c => c.OdiNo));
+    }
+
+    [Fact]
+    public void WithNothingToRankByResultsStayNewestFirst()
+    {
+        var result = Run();
+
+        Assert.Equal("newest", result.RankedBy);
+        Assert.Equal([1L, 2L, 3L, 4L], result.Complaints.Select(c => c.OdiNo));
     }
 
     [Fact]
     public void MatchedWordsAreReturnedForHighlighting()
     {
-        var result = Run(answers: ["notice.light"], text: "dash");
+        // Newest: the exact-text filter narrows this to complaint 1 without Postgres scores.
+        var result = Run(answers: ["notice.light"], text: "dash", ranking: Ranking.Newest);
 
         var complaint = Assert.Single(result.Complaints);
         Assert.Contains("Warning", complaint.Highlights);

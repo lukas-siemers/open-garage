@@ -102,7 +102,7 @@ public static class ComplaintLoader
     }
 
     // Schema files run in order; each is idempotent (CREATE ... IF NOT EXISTS).
-    private static readonly string[] SchemaFiles = ["001_complaints.sql", "002_vehicles.sql"];
+    private static readonly string[] SchemaFiles = ["001_complaints.sql", "002_vehicles.sql", "003_search.sql"];
 
     private static async Task ApplySchemaAsync(NpgsqlConnection conn, CancellationToken ct)
     {

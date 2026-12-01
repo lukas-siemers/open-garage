@@ -16,4 +16,11 @@ public sealed record VehicleComplaint(
     DateOnly? IncidentDate,
     DateOnly? ReceivedDate,
     int? Miles,
-    string Description);
+    string Description)
+{
+    /// <summary>Full-text relevance to the current answers (0 when nothing to rank by).</summary>
+    public double Relevance { get; init; }
+
+    /// <summary>Whether the description contains at least one of the user's own words (true when none).</summary>
+    public bool TextMatch { get; init; } = true;
+}

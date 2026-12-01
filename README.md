@@ -97,9 +97,9 @@ scripts/                  Dev setup helpers
 ## Roadmap
 
 - [ ] **Ingestion:** load NHTSA complaints, recalls and service bulletins; normalize vehicles and components
-- [ ] **Guided flow:** vehicle picker and symptom questions; "top reported problems" via plain SQL
-- [ ] **Eval set:** realistic symptom questions with expected source records
-- [ ] **Keyword baseline:** Postgres full-text search, scored against the eval set
+- [x] **Guided flow:** vehicle picker and symptom questions; "top reported problems" via plain SQL
+- [x] **Eval set:** realistic symptom questions with expected source records ([docs/evaluation.md](docs/evaluation.md))
+- [x] **Keyword baseline:** Postgres full-text search, scored against the eval set
 - [ ] **Vector search:** embeddings + pgvector, then hybrid search with rank fusion
 - [ ] **Generation:** cited answers from retrieved evidence; pick the model
 - [ ] **Metrics dashboard:** retrieval quality, latency and cost per query

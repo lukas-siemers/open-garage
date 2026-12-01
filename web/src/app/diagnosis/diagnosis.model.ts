@@ -5,8 +5,10 @@ export interface DiagnosisResult {
   totalComplaints: number;
   /** Complaints matching every answer so far. */
   matching: number;
+  /** "relevance" once there are answers or words to rank by, otherwise "newest". */
+  rankedBy: 'relevance' | 'newest';
   questions: QuestionResult[];
-  /** The first matching complaints, newest first. */
+  /** The first matching complaints, best match first. */
   complaints: MatchedComplaint[];
 }
 
@@ -35,6 +37,8 @@ export interface MatchedComplaint {
   incidentDate: string | null;
   miles: number | null;
   description: string;
+  /** Full-text score; only meaningful compared with the other results. */
+  relevance: number;
   /** Words that matched the answers, to highlight. */
   highlights: string[];
 }

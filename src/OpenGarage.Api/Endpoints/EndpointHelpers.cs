@@ -42,6 +42,13 @@ public static partial class EndpointHelpers
                         + "(or run 'build-vehicles' if complaints are already loaded)",
                 statusCode: StatusCodes.Status503ServiceUnavailable);
         }
+        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UndefinedColumn)
+        {
+            return TypedResults.Problem(
+                title: "Database needs an update",
+                detail: "The database is missing a newer column. Run: dotnet run --project src/OpenGarage.Ingestion -- migrate",
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
         catch (NpgsqlException ex) when (ex is not PostgresException)
         {
             LogDatabaseUnavailable(loggerFactory.CreateLogger("OpenGarage.Api"), ex);

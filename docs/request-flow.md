@@ -80,12 +80,17 @@ GET /api/vehicles/diagnose?year=2018&make=HONDA&model=CIVIC&area=STEERING&answer
 | 3 | `src/OpenGarage.Api/Endpoints/DiagnosisEndpoints.cs` | Validates, then loads and evaluates |
 | 4 | `src/OpenGarage.Core/Diagnosis/VehicleComplaintStore.cs` | SQL: the vehicle's complaints, one row per complaint (ODINO) |
 | 5 | `src/OpenGarage.Core/Diagnosis/Questionnaire.cs` | The questions and the keywords behind each answer |
-| 6 | `src/OpenGarage.Core/Diagnosis/Diagnoser.cs` | Applies the answers, counts what each other answer would leave, picks words to highlight |
+| 6 | `src/OpenGarage.Core/Diagnosis/SearchQuery.cs` | Turns answers and typed words into Postgres full-text queries |
+| 7 | `src/OpenGarage.Core/Diagnosis/Diagnoser.cs` | Applies the answers, counts what each other answer would leave, orders by relevance, picks words to highlight |
+
+Results are ranked by relevance: complaints matching more of your answers and words come first
+(Postgres full-text search, see `src/OpenGarage.Ingestion/Schema/003_search.sql`). How well that
+works is measured, not guessed: see [evaluation.md](evaluation.md).
 
 `Diagnoser` is plain C# with no database, so it is unit tested
 (`tests/OpenGarage.Core.Tests/DiagnoserTests.cs`). It is also the piece the retrieval roadmap
-replaces: today answers are keyword filters, which can't tell "warning light came on" from
-"no warning light". Full-text ranking and embeddings come next.
+keeps improving: keyword search can't tell "warning light came on" from "no warning light";
+embeddings come next.
 
 ## DTOs: which record is for what
 

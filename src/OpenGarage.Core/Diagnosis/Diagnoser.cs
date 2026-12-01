@@ -5,11 +5,34 @@ namespace OpenGarage.Core.Diagnosis;
 /// <param name="Answers">Ids of chosen answers, e.g. "when.turning" (see <see cref="Questionnaire"/>).</param>
 /// <param name="Text">Free text; every word must appear in the complaint.</param>
 /// <param name="Take">How many matching complaints to return.</param>
-public sealed record DiagnosisRequest(string? Area, IReadOnlyCollection<string> Answers, string? Text, int Take);
+/// <param name="Ranking">How to order matches; <see cref="Ranking.Newest"/> is the old baseline.</param>
+public sealed record DiagnosisRequest(
+    string? Area,
+    IReadOnlyCollection<string> Answers,
+    string? Text,
+    int Take,
+    Ranking Ranking = Ranking.Relevance);
 
+public enum Ranking
+{
+    /// <summary>
+    /// Full-text relevance: complaints matching more of the answers' terms and the user's words
+    /// come first. Free text keeps complaints that contain at least one of the words.
+    /// </summary>
+    Relevance,
+
+    /// <summary>
+    /// The first version, kept as a baseline for the eval: newest first, and free text keeps only
+    /// complaints that contain every word exactly.
+    /// </summary>
+    Newest,
+}
+
+/// <param name="RankedBy">"relevance", or "newest" when there is nothing to rank by yet.</param>
 public sealed record DiagnosisResult(
     int TotalComplaints,
     int Matching,
+    string RankedBy,
     IReadOnlyList<QuestionResult> Questions,
     IReadOnlyList<MatchedComplaint> Complaints);
 
@@ -27,6 +50,7 @@ public sealed record QuestionResult(
 /// </param>
 public sealed record AnswerResult(string Id, string Label, int Count, bool Selected);
 
+/// <param name="Relevance">Full-text score; only meaningful relative to the other results.</param>
 /// <param name="Highlights">Words in the description that matched the chosen answers, for highlighting.</param>
 public sealed record MatchedComplaint(
     long OdiNo,
@@ -36,12 +60,14 @@ public sealed record MatchedComplaint(
     DateOnly? IncidentDate,
     int? Miles,
     string Description,
+    double Relevance,
     IReadOnlyList<string> Highlights);
 
 /// <summary>
 /// The questionnaire logic: filters one vehicle's complaints by the user's answers and works out
-/// how much each remaining answer would narrow them further. No database here, so it is easy to
-/// unit test; <see cref="VehicleComplaintStore"/> loads the complaints.
+/// how much each remaining answer would narrow them further, then orders the matches. No database
+/// here, so it is easy to unit test; <see cref="VehicleComplaintStore"/> loads the complaints and
+/// their full-text scores (<see cref="VehicleComplaint.Relevance"/>).
 /// </summary>
 public static class Diagnoser
 {
@@ -55,14 +81,25 @@ public static class Diagnoser
 
         // Unknown answer ids are ignored, so an old or edited link still works.
         var answers = request.Answers.Select(Questionnaire.Find).OfType<AnswerDefinition>().ToList();
-        var words = (request.Text ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var words = SearchQuery.Words(request.Text);
         var area = string.IsNullOrWhiteSpace(request.Area) ? null : request.Area.Trim().ToUpperInvariant();
 
+        var relevance = request.Ranking == Ranking.Relevance;
+        bool TextMatches(VehicleComplaint c) => relevance
+            ? c.TextMatch // at least one word, stemmed (computed by Postgres)
+            : words.All(w => c.Description.Contains(w, StringComparison.OrdinalIgnoreCase)); // baseline: every word, exactly
+
         // Everything except the area, so the area bars can show "what if I picked this area instead".
-        var withoutArea = complaints
-            .Where(c => answers.All(a => a.Matches(c)) && words.All(w => c.Description.Contains(w, StringComparison.OrdinalIgnoreCase)))
-            .ToList();
+        var withoutArea = complaints.Where(c => answers.All(a => a.Matches(c)) && TextMatches(c)).ToList();
         var matching = area is null ? withoutArea : withoutArea.Where(c => c.Components.Contains(area)).ToList();
+
+        // Most relevant first; ties (and everything, when there is nothing to rank by) newest first.
+        // OrderBy is stable, so equal scores keep the store's newest-first order.
+        var ranked = relevance && matching.Any(c => c.Relevance > 0);
+        if (ranked)
+        {
+            matching = matching.OrderByDescending(c => c.Relevance).ToList();
+        }
 
         var questions = new List<QuestionResult> { AreaQuestion(complaints, withoutArea, area) };
         foreach (var question in Questionnaire.Questions)
@@ -84,10 +121,11 @@ public static class Diagnoser
         var page = matching
             .Take(Math.Max(request.Take, 0))
             .Select(c => new MatchedComplaint(
-                c.OdiNo, c.Components, c.Crash, c.Fire, c.IncidentDate, c.Miles, c.Description, Highlights(c, answers, words)))
+                c.OdiNo, c.Components, c.Crash, c.Fire, c.IncidentDate, c.Miles, c.Description, c.Relevance,
+                Highlights(c, answers, words)))
             .ToList();
 
-        return new DiagnosisResult(complaints.Count, matching.Count, questions, page);
+        return new DiagnosisResult(complaints.Count, matching.Count, ranked ? "relevance" : "newest", questions, page);
     }
 
     /// <summary>
@@ -123,7 +161,7 @@ public static class Diagnoser
             AreaQuestionId, "Where is the problem?", "Most-reported areas for this vehicle", SingleChoice: true, answers);
     }
 
-    private static List<string> Highlights(VehicleComplaint complaint, List<AnswerDefinition> answers, string[] words)
+    private static List<string> Highlights(VehicleComplaint complaint, List<AnswerDefinition> answers, IReadOnlyList<string> words)
     {
         var found = new List<string>();
         foreach (var answer in answers)

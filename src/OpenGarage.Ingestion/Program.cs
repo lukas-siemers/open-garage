@@ -4,6 +4,7 @@
 //   dotnet run --project src/OpenGarage.Ingestion -- download-complaints
 //   dotnet run --project src/OpenGarage.Ingestion -- load-complaints [--file <path>] [--make <NAME>]... [--min-year <YYYY>]
 //   dotnet run --project src/OpenGarage.Ingestion -- build-vehicles
+//   dotnet run --project src/OpenGarage.Ingestion -- migrate
 //
 // Connection: OPENGARAGE_CONNECTION, or the local docker-compose database by default.
 
@@ -55,6 +56,7 @@ switch (command)
     }
 
     case "build-vehicles":
+    case "migrate": // applies schema updates; same work as build-vehicles
     {
         var vehicles = await ComplaintLoader.BuildVehiclesAsync(connection, cts.Token);
         Console.WriteLine($"Vehicle catalog: {vehicles:N0} make/model/year combinations");
@@ -93,6 +95,7 @@ static void PrintUsage()
             --make <NAME>                         Repeat to load several makes. Default: all
             --min-year <YYYY>                     Only model years >= YYYY
           build-vehicles                          Rebuild the make/model/year catalog from loaded complaints
+          migrate                                 Apply schema updates to an existing database (same as build-vehicles)
                                                   (load-complaints also does this automatically)
         """);
 }

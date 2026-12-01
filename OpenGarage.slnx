@@ -2,6 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/OpenGarage.Api/OpenGarage.Api.csproj" />
     <Project Path="src/OpenGarage.Core/OpenGarage.Core.csproj" />
+    <Project Path="src/OpenGarage.Eval/OpenGarage.Eval.csproj" />
     <Project Path="src/OpenGarage.Ingestion/OpenGarage.Ingestion.csproj" />
   </Folder>
   <Folder Name="/tests/">
