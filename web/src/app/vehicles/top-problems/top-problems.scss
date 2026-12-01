@@ -5,12 +5,12 @@
 
 .fields {
   display: grid;
-  grid-template-columns: 1fr 1fr 6.5rem auto;
+  grid-template-columns: 7.5rem minmax(0, 1fr) minmax(0, 1fr) auto;
   gap: 0.75rem;
   align-items: end;
 
   @media (max-width: 640px) {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr);
 
     .btn-primary {
       grid-column: 1 / -1;
@@ -24,12 +24,6 @@
   align-items: center;
   gap: 0.5rem;
   margin-top: 1rem;
-  font-size: 0.875rem;
-}
-
-.hint-error {
-  margin: 0.75rem 0 0;
-  color: var(--danger);
   font-size: 0.875rem;
 }
 

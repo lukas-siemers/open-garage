@@ -33,4 +33,13 @@ describe('VehicleService', () => {
     req.flush(response);
     expect(received).toEqual(response);
   });
+
+  it('loads models for a year and make', () => {
+    service.getModels(2018, 'HONDA').subscribe();
+
+    const req = http.expectOne((r) => r.url === '/api/vehicles/models');
+    expect(req.request.params.get('year')).toBe('2018');
+    expect(req.request.params.get('make')).toBe('HONDA');
+    req.flush([]);
+  });
 });

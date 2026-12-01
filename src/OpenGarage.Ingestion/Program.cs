@@ -3,6 +3,7 @@
 //
 //   dotnet run --project src/OpenGarage.Ingestion -- download-complaints
 //   dotnet run --project src/OpenGarage.Ingestion -- load-complaints [--file <path>] [--make <NAME>]... [--min-year <YYYY>]
+//   dotnet run --project src/OpenGarage.Ingestion -- build-vehicles
 //
 // Connection: OPENGARAGE_CONNECTION, or the local docker-compose database by default.
 
@@ -49,6 +50,14 @@ switch (command)
 
         var result = await ComplaintLoader.LoadAsync(connection, file, makes, minYear, cts.Token);
         Console.WriteLine($"Written: {result.Written:N0}  Filtered out: {result.Filtered:N0}  Malformed: {result.Malformed:N0}");
+        Console.WriteLine($"Vehicle catalog: {result.Vehicles:N0} make/model/year combinations");
+        return 0;
+    }
+
+    case "build-vehicles":
+    {
+        var vehicles = await ComplaintLoader.BuildVehiclesAsync(connection, cts.Token);
+        Console.WriteLine($"Vehicle catalog: {vehicles:N0} make/model/year combinations");
         return 0;
     }
 
@@ -83,5 +92,7 @@ static void PrintUsage()
             --file <path>                         Default: data/extracted/FLAT_CMPL.txt
             --make <NAME>                         Repeat to load several makes. Default: all
             --min-year <YYYY>                     Only model years >= YYYY
+          build-vehicles                          Rebuild the make/model/year catalog from loaded complaints
+                                                  (load-complaints also does this automatically)
         """);
 }
